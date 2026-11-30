@@ -74,7 +74,12 @@ The bridge subscribes to these command topics:
 Week profiles:
 
 - `<base_topic>/weekprofile/set` — push a named profile to all thermostats
-- `<base_topic>/weekprofile` — retained: the currently active profile name
+- `<base_topic>/weekprofile` — retained: the profile last pushed to all thermostats
+- `<base_topic>/climate/<room>/weekprofile/set` — push a named profile to this
+  one thermostat only (the room must be defined in that profile). Leaves
+  `<base_topic>/weekprofile` unchanged.
+- `<base_topic>/climate/<room>/weekprofile` — retained: the profile last pushed
+  to this thermostat (updated by both the global and the per-room push)
 
 ### Device configuration (per room)
 
@@ -166,6 +171,18 @@ mqtt:
       options: ["Comfort", "Eco"]
 ```
 
+To give a single thermostat a different profile, add a `select` per room on the
+per-room topics:
+
+```yaml
+mqtt:
+  select:
+    - name: Living Room Week Profile
+      command_topic: "SmartHome/climate/LivingRoom/weekprofile/set"
+      state_topic:   "SmartHome/climate/LivingRoom/weekprofile"
+      options: ["Comfort", "Eco"]
+```
+
 Device-configuration values map onto `number` entities, e.g. the sensor offset and
 boost duration for one room:
 
@@ -200,7 +217,8 @@ State from ...
 
 Changing the desired temperature in Home Assistant logs a
 `SetTemperature → <room>: ...` line, and selecting a profile logs
-`Pushing week profile '<name>' to all thermostats`.
+`Pushing week profile '<name>' to all thermostats` (or `... to <room>` for a
+per-room push).
 
 ## Protocol coverage
 

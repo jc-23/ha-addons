@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.9
+
+- Week profiles can now be pushed to a single thermostat:
+  `<base_topic>/climate/<room>/weekprofile/set` with the profile name as payload.
+  Only that room is sent, and the global `<base_topic>/weekprofile` state is left
+  unchanged. If the room is missing from the profile, nothing is sent.
+- New retained state `<base_topic>/climate/<room>/weekprofile`: the profile last
+  pushed to that thermostat (set by both the global and the per-room push).
+
 ## 1.0.8
 
 - Thermostat Acks now update valve, mode and setpoint (the Ack carries the state

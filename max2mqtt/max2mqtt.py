@@ -498,6 +498,7 @@ def on_connect(client, userdata, flags, rc):
         for room in ADDR_BY_ROOM:
             client.subscribe(f"{BASE_TOPIC}/climate/{room}/target_temperature/set")
             client.subscribe(f"{BASE_TOPIC}/climate/{room}/mode/set")
+            client.subscribe(f"{BASE_TOPIC}/climate/{room}/weekprofile/set")
             for setting in CONFIG_SETTINGS:
                 client.subscribe(f"{BASE_TOPIC}/climate/{room}/{setting}/set")
             publish_config_state(room)
@@ -520,6 +521,8 @@ def on_message(client, userdata, msg):
             return
         if setting in ("target_temperature", "mode"):
             _handle_set_temperature(room, payload)
+        elif setting == "weekprofile":
+            _handle_set_week_profile(payload, room)
         elif setting in CONFIG_SETTINGS:
             _handle_set_config(room, setting, payload)
         else:
@@ -726,11 +729,16 @@ def _publish_status(room: str, setting: str, status: str) -> None:
     mqtt_publish(f"{BASE_TOPIC}/climate/{room}/{setting}/status", status, retain=True)
 
 
-def _handle_set_week_profile(profile_name: str) -> None:
-    """Push the week profile in a background thread so the MQTT loop is never blocked."""
+def _handle_set_week_profile(profile_name: str, room: str | None = None) -> None:
+    """
+    Push the week profile in a background thread so the MQTT loop is never blocked.
+
+    With `room`, only that thermostat gets the profile; otherwise all of them.
+    """
+    rooms = [room] if room else None
     threading.Thread(
-        target=_push_week_profile, args=(profile_name,), daemon=True,
-        name=f"weekprofile-{profile_name}",
+        target=_push_week_profile, args=(profile_name, rooms), daemon=True,
+        name=f"weekprofile-{profile_name}" + (f"-{room}" if room else ""),
     ).start()
 
 
@@ -767,8 +775,17 @@ def _send_frame(room: str, frame: str, label: str, retries: int = MAX_FRAME_RETR
     return "giveup"
 
 
-def _push_week_profile(profile_name: str) -> None:
-    """Load profile from YAML and push ConfigWeekProfile frames to all thermostats (paced)."""
+def _push_week_profile(profile_name: str, rooms: list[str] | None = None) -> None:
+    """
+    Load profile from YAML and push ConfigWeekProfile frames (paced).
+
+    `rooms=None` pushes to all thermostats and updates the global retained
+    `<base>/weekprofile` state. A room list pushes only to those thermostats and
+    leaves the global state alone. Every room that received the profile gets its
+    retained `<base>/climate/<room>/weekprofile` state updated.
+    """
+    single = rooms is not None
+    targets = rooms if single else list(ADDR_BY_ROOM)
     try:
         with open(PROFILES_FILE) as f:
             data = yaml.safe_load(f)
@@ -782,10 +799,18 @@ def _push_week_profile(profile_name: str) -> None:
         return
 
     profile = profiles[profile_name]
-    log.info("Pushing week profile '%s' to all thermostats", profile_name)
+    if single:
+        missing = [room for room in targets if room not in profile]
+        if missing:
+            log.warning("Room(s) %s not in profile %s (rooms in profile: %s), nothing pushed",
+                        ", ".join(missing), profile_name, list(profile.keys()))
+            return
+        log.info("Pushing week profile '%s' to %s", profile_name, ", ".join(targets))
+    else:
+        log.info("Pushing week profile '%s' to all thermostats", profile_name)
 
     with _tx_lock:
-        for room in ADDR_BY_ROOM:
+        for room in targets:
             if room not in profile:
                 log.warning("Room %s not in profile %s, skipping", room, profile_name)
                 continue
@@ -803,6 +828,11 @@ def _push_week_profile(profile_name: str) -> None:
                     return
                 sent += 1
             log.info("Week profile pushed to %s (%d frames)", room, sent)
+            mqtt_publish(f"{BASE_TOPIC}/climate/{room}/weekprofile", profile_name, retain=True)
+
+    if single:
+        log.info("Week profile '%s' activated for %s", profile_name, ", ".join(targets))
+        return
 
     # Confirm active profile back to HA (retained state for the weekprofile topic)
     mqtt_publish(f"{BASE_TOPIC}/weekprofile", profile_name, retain=True)
