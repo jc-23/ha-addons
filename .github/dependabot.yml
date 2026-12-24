@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories:
+      - /max2mqtt
+      - /tests
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+# The Docker base image is not tracked: it uses :latest, and the Supervisor pulls it on
+# every build. Merged updates of max2mqtt/requirements.txt only reach Home Assistant
+# after a version bump in max2mqtt/config.yaml.
