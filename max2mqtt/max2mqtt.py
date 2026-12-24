@@ -491,8 +491,8 @@ def publish_thermostat_state(room: str, state: dict) -> None:
     mqtt_publish(f"{prefix}/availability", "online", retain=True)
 
 
-def on_connect(client, userdata, flags, rc):
-    if rc == 0:
+def on_connect(client, userdata, flags, reason_code, properties):
+    if not reason_code.is_failure:
         log.info("MQTT connected")
         # MQTT '+' must be a whole level, so subscribe per room.
         for room in ADDR_BY_ROOM:
@@ -504,16 +504,25 @@ def on_connect(client, userdata, flags, rc):
             publish_config_state(room)
         client.subscribe(f"{BASE_TOPIC}/weekprofile/set")
     else:
-        log.error("MQTT connect failed, rc=%d", rc)
+        log.error("MQTT connect failed: %s", reason_code)
 
 
 def on_message(client, userdata, msg):
-    topic   = msg.topic
-    payload = msg.payload.decode().strip()
+    # An exception escaping this callback ends loop_forever() and thus the add-on; a
+    # retained bad message would then crash it again on every start.
+    try:
+        _handle_message(msg.topic, msg.payload.decode().strip())
+    except UnicodeDecodeError:
+        log.warning("Ignoring non-UTF-8 payload on %s", msg.topic)
+    except Exception:
+        log.exception("Error handling MQTT message on %s", msg.topic)
+
+
+def _handle_message(topic: str, payload: str) -> None:
     log.info("MQTT RX %s = %s", topic, payload)
 
     # ---- Per-room climate command topics (shared parser dispatches on setting) ----
-    m = re.match(rf"^{re.escape(BASE_TOPIC)}/climate/(\w+)/(\w+)/set$", topic)
+    m = re.match(rf"^{re.escape(BASE_TOPIC)}/climate/([^/]+)/(\w+)/set$", topic)
     if m:
         room, setting = m.group(1), m.group(2)
         if room not in ADDR_BY_ROOM:
@@ -545,6 +554,14 @@ def _push_setpoint(room: str, mode: int, temp: float, resume_profile: bool, is_c
         _publish_status(room, "target_temperature", "ok" if result == "ok" else "failed")
         if result != "ok":
             log.warning("SetTemperature for %s was not delivered", room)
+
+
+def _parse_setpoint(raw: str) -> float:
+    """Parse a setpoint, limited to the thermostat's 4.5…30.5 °C range in 0.5 °C steps."""
+    temp = float(raw)
+    if not math.isfinite(temp):
+        raise ValueError(f"not a finite number: {raw}")
+    return max(4.5, min(30.5, round(temp * 2) / 2))
 
 
 def _handle_set_temperature(room: str, payload: str) -> None:
@@ -584,12 +601,13 @@ def _handle_set_temperature(room: str, payload: str) -> None:
     elif payload.startswith("auto "):
         mode = 0
         try:
-            temp = float(payload.split(None, 1)[1])
+            temp = _parse_setpoint(payload.split(None, 1)[1])
         except ValueError:
-            temp = 17.0
+            log.warning("Cannot parse temperature payload: %s", payload)
+            return
     else:
         try:
-            temp = float(payload)
+            temp = _parse_setpoint(payload)
         except ValueError:
             log.warning("Cannot parse temperature payload: %s", payload)
             return
@@ -632,9 +650,6 @@ MAX_FRAME_RETRIES  = 8     # per frame before giving up
 # MapleCUL drop off the USB bus ~2.06 s after the first write. Observed with
 # WakeUp+config (0.5 s gap) and with the time broadcast (1 s gap); stable at 2 s.
 TX_SETTLE          = 2.0
-# Kept for add-on config compatibility (no longer used directly):
-WEEKPROFILE_FRAME_GAP = float(_opts.get("weekprofile_frame_gap", 3.5))
-LOVF_RECOVERY_GAP     = float(_opts.get("lovf_recovery_gap", 10.0))
 
 _lovf_event = threading.Event()
 _ack_events = {addr: threading.Event() for addr in DEVICES}
@@ -851,6 +866,8 @@ def _coerce_config(setting: str, raw: str):
         num = float(raw)
     except ValueError:
         return None
+    if not math.isfinite(num):
+        return None
     if setting == "measurement_offset":
         num = max(-3.5, min(3.5, round(num * 2) / 2))
     elif setting in ("comfort_temperature", "eco_temperature", "max_temperature",
@@ -980,9 +997,9 @@ def parse_cul_line(line: str) -> None:
     if msg_type == MSG_TIME_INFORMATION and dst_addr == BASE_ADDR:
         if _tx_lock.acquire(blocking=False):
             try:
-                cul_send(build_frame(MSG_TIME_INFORMATION, BASE_ADDR, src_addr,
-                                     encode_time_information(), flags=0x04))
-                log.info("TimeInformation request from %s — sent", room_hint)
+                if _paced_send(build_frame(MSG_TIME_INFORMATION, BASE_ADDR, src_addr,
+                                           encode_time_information(), flags=0x04)):
+                    log.info("TimeInformation request from %s — sent", room_hint)
             finally:
                 _tx_lock.release()
         return
@@ -1053,7 +1070,7 @@ def main():
     log.info("Timezone: TZ=%r, local time %s %s (thermostat clocks are set from this)",
              os.environ.get("TZ"), time.strftime("%Y-%m-%d %H:%M:%S"), time.strftime("%Z %z"))
 
-    _mqtt_client = mqtt.Client()
+    _mqtt_client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     if MQTT_USER:
         _mqtt_client.username_pw_set(MQTT_USER, MQTT_PASSWORD)
     _mqtt_client.on_connect = on_connect

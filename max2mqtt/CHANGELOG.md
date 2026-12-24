@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.10
+
+- Security: PyYAML 6.0.1 → 6.0.5 (fixes CVE-2026-142207, CPU exhaustion through
+  crafted YAML).
+- paho-mqtt 1.6.1 → 2.2.0, using the current callback API.
+- Fixed: an invalid MQTT payload (`nan`/`inf`, or bytes that are not UTF-8) on a
+  command topic crashed the add-on. Such messages are now logged and ignored.
+- Fixed: setpoints outside the encodable range were sent as a wrong temperature
+  (40 arrived as 8 °C). They are now limited to 4.5…30.5 °C and rounded to 0.5 °C.
+- Fixed: commands for rooms whose key contains a space or hyphen were ignored.
+- Fixed: replies to thermostat time requests now keep the `TX_SETTLE` gap as well.
+- Removed the options `weekprofile_frame_gap` and `lovf_recovery_gap`, which had no
+  effect any more.
+- `mqtt_password` is now masked in the add-on configuration.
+
 ## 1.0.9
 
 - Week profiles can now be pushed to a single thermostat:

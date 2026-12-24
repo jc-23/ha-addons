@@ -1,5 +1,5 @@
 name: "MAX! CUL Bridge"
-version: "1.0.9"
+version: "1.0.10"
 slug: max2mqtt
 description: "Bridges ELV MAX! thermostats via CUL/CUN stick to MQTT"
 url: "https://github.com/jc-23/ha-addons"
@@ -31,8 +31,6 @@ options:
       address: aabb02
     - room: Bedroom
       address: aabb03
-  weekprofile_frame_gap: 3.5
-  lovf_recovery_gap: 10.0
   time_sync_interval_hours: 24
   timezone: ""
 schema:
@@ -41,14 +39,12 @@ schema:
   mqtt_host: str
   mqtt_port: int
   mqtt_user: str
-  mqtt_password: str
+  mqtt_password: password
   base_topic: str
   profiles_file: str
   cul_address: str
   devices:
     - room: str
       address: str
-  weekprofile_frame_gap: float
-  lovf_recovery_gap: float
   time_sync_interval_hours: int
   timezone: str?

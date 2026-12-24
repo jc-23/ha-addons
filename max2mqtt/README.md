@@ -31,15 +31,14 @@ as a local add-on (or FHEM), stop and remove it first so the CUL port is free.
 | `serial_baud` | `38400` | Serial baud rate (culfw default). |
 | `mqtt_host` | `core-mosquitto` | MQTT broker host. |
 | `mqtt_port` | `1883` | MQTT broker port. |
-| `mqtt_user` | `user` | MQTT username. |
-| `mqtt_password` | `"password"` | MQTT password. |
+| `mqtt_user` | `fhem` | MQTT username. |
+| `mqtt_password` | `""` | MQTT password. |
 | `base_topic` | `SmartHome` | Root MQTT topic prefix. |
 | `profiles_file` | `/config/heating_week_profile.yaml` | Path to the weekly-profile file. Provided via `map: config:ro` from your Home Assistant `/config`. |
 | `cul_address` | `"abcdef"` | CUL base address the thermostats are paired with (lowercase hex). |
 | `devices` | _(example pairs)_ | List of `room` / `address` pairs mapping each thermostat's RF address to a room key. Set these to your own thermostats. |
 | `timezone` | `""` | IANA timezone for the thermostat clocks (e.g. `Europe/Berlin`). Empty = take it from the Supervisor. |
-| `weekprofile_frame_gap` | `3.5` | Seconds between week-profile frames (duty cycle). |
-| `lovf_recovery_gap` | `10.0` | Seconds to wait after a `LOVF` (duty-cycle limit) before resending. |
+| `time_sync_interval_hours` | `24` | Hours between time broadcasts to all thermostats (minimum 1). |
 
 ### Weekly profiles file
 
@@ -66,7 +65,8 @@ Per-thermostat state under `<base_topic>/climate/<room>/...`:
 The bridge subscribes to these command topics:
 
 - `<base_topic>/climate/<room>/target_temperature/set` — target temperature
-  (e.g. `21.5`); use as the climate entity's `temperature_command_topic`
+  (e.g. `21.5`, limited to 4.5…30.5 °C in 0.5 °C steps); use as the climate
+  entity's `temperature_command_topic`
 - `<base_topic>/climate/<room>/mode/set` — HVAC mode `auto`/`heat`/`off`; use as
   `mode_command_topic`, no `mode_command_template` needed (`eco`/`boost` are also
   accepted as aliases for `off`/`heat`)
